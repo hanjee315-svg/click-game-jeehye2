@@ -7,12 +7,12 @@
 <style>
 body {
   margin: 0;
-  background: #0f172a; /* 조금 더 깊이감 있는 다크 블루 톤 */
+  background: #0f172a; 
   color: #f8fafc;
   font-family: 'Segoe UI', Arial, sans-serif;
   text-align: center;
   overflow: hidden;
-  user-select: none; /* 드래그로 인한 게임 방해 방지 */
+  user-select: none; 
 }
 
 h1 {
@@ -25,7 +25,7 @@ h1 {
   margin-top: 20px;
   font-size: 26px;
   font-weight: bold;
-  min-height: 40px; /* 문구 변경 시 화면 들썩임 방지 */
+  min-height: 40px; 
 }
 
 #info strong {
@@ -56,16 +56,17 @@ h1 {
   width: 75px;
   height: 75px;
   border-radius: 50%;
-  background: radial-gradient(circle, #38bdf8, #0284c7); /* 입체감 있는 그래디언트 */
+  background: radial-gradient(circle, #38bdf8, #0284c7); 
   border: 2px solid #ffffff;
   box-shadow: 0 0 15px rgba(56, 189, 248, 0.6);
   cursor: pointer;
   display: none;
   transition: transform 0.05s ease-out;
+  z-index: 10; /* 리더보드 밑으로 가라앉지 않도록 설정 */
 }
 
 #target:active {
-  transform: scale(0.9); /* 클릭 시 쫀득한 손맛 피드백 */
+  transform: scale(0.9); 
 }
 
 #startBtn {
@@ -92,12 +93,13 @@ h1 {
   top: 25px;
   width: 280px;
   background: rgba(30, 41, 59, 0.85);
-  backdrop-filter: blur(8px); /* 트렌디한 글래스모피즘 연출 */
+  backdrop-filter: blur(8px); 
   padding: 20px;
   border-radius: 16px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   text-align: left;
   box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+  z-index: 20; /* 순위 표가 항상 UI 최상단에 고정되도록 설정 */
 }
 
 #leaderboard h2 {
@@ -147,7 +149,6 @@ import {
   limit
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-// Firebase 설정 유지
 const firebaseConfig = {
   apiKey: "AIzaSyD8fxGA9ZaVAPFumR4wUPiekp1wlYbOh2A",
   authDomain: "click-game-d245d.firebaseapp.com",
@@ -160,15 +161,18 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
-// [인간적 설계 1] 전역 상수를 명확히 분리하여 템플릿 코드 느낌 탈피
+// 전역 상수 정의
 const GAME_DURATION = 15; 
 const TARGET_SIZE = 75;
 const SAFETY_PADDING = 25;
 
+// [겹침 방지 핵심 상수] 오른쪽 리더보드 영역 크기 정의 (가로폭 280px + 우측 여백 25px + 안전 거리)
+const LEADERBOARD_ZONE_WIDTH = 340; 
+
 let score = 0;
 let timeLeft = GAME_DURATION;
 let timer = null;
-let isPlaying = false; // [인간적 설계 2] 게임 상태 변수를 통한 비정상 플레이 방어
+let isPlaying = false; 
 
 const info = document.getElementById("info");
 const target = document.getElementById("target");
@@ -177,20 +181,18 @@ const rankings = document.getElementById("rankings");
 const nicknameInput = document.getElementById("nickname");
 const nicknameContainer = document.getElementById("nicknameContainer");
 
-// [인간적 설계 3] AI 스타일의 window 바인딩 대신 웹 표준 표준 이벤트 리스너 구조 사용
 startBtn.addEventListener("click", startGame);
-// PC와 모바일 모두에서 click보다 반응 속도가 빠른 mousedown/touchstart 사용
 target.addEventListener("mousedown", handleTargetClick);
 
 function startGame() {
-  if (isPlaying) return; // 중복 실행 방지 방어 코드
+  if (isPlaying) return; 
   isPlaying = true;
 
   score = 0;
   timeLeft = GAME_DURATION;
 
   startBtn.style.display = "none";
-  nicknameContainer.style.display = "none"; // 게임 중에는 입력창 숨기기 (UX 개선)
+  nicknameContainer.style.display = "none"; 
   target.style.display = "block";
 
   moveTarget();
@@ -208,8 +210,6 @@ function startGame() {
 
 function handleTargetClick(e) {
   if (!isPlaying) return;
-  
-  // 버그성 더블 클릭 및 비정상 클릭 패스 방지
   e.preventDefault(); 
   
   score++;
@@ -222,19 +222,20 @@ function updateUI() {
 }
 
 function moveTarget() {
-  // [인간적 설계 4] 타깃이 화면 밖이나 스크롤바 영역으로 탈출하지 않도록 정밀 계산
-  const maxX = window.innerWidth - TARGET_SIZE - SAFETY_PADDING;
+  // [겹침 방지 로직 적용] 
+  // 전체 가로 너비(window.innerWidth)에서 우측 순위 표 영역(LEADERBOARD_ZONE_WIDTH)만큼을 아예 뺍니다.
+  const maxX = window.innerWidth - LEADERBOARD_ZONE_WIDTH - TARGET_SIZE;
   const maxY = window.innerHeight - TARGET_SIZE - SAFETY_PADDING;
 
-  // 상단 제목 및 UI 영역과 겹치지 않도록 최소 Y축 마진 확보
   const minX = SAFETY_PADDING;
-  const minY = 160; 
+  const minY = 160; // 상단 타이틀 및 스코어 문구와 겹치지 않는 최소 높이
 
-  const x = Math.max(minX, Math.floor(Math.random() * maxX));
-  const y = Math.max(minY, Math.floor(Math.random() * maxY));
+  // 만약 브라우저 창이 너무 작아져서 maxX가 minX보다 작아질 경우를 대비한 방어 코드
+  const calculatedX = maxX > minX ? Math.floor(Math.random() * (maxX - minX)) + minX : minX;
+  const calculatedY = maxY > minY ? Math.floor(Math.random() * (maxY - minY)) + minY : minY;
 
-  target.style.left = `${x}px`;
-  target.style.top = `${y}px`;
+  target.style.left = `${calculatedX}px`;
+  target.style.top = `${calculatedY}px`;
 }
 
 async function endGame() {
@@ -248,7 +249,6 @@ async function endGame() {
   const nickname = nicknameInput.value.trim() || "익명";
   info.innerHTML = `게임 종료! 최종 점수: <strong>${score}점</strong> 🎉`;
 
-  // [인간적 설계 5] 악성 유저의 매크로 점수 조작을 방지하기 위한 최소한의 프론트 검증
   if (score > 120) { 
     alert("비정상적으로 높은 점수입니다. 기록이 저장되지 않습니다.");
     loadRankings();
@@ -282,7 +282,6 @@ async function loadRankings() {
 
     snapshot.forEach(doc => {
       const data = doc.data();
-      // 유저 닉네임 유효성 재검증 및 텍스트 이스케이프 방어
       const safeNickname = data.nickname ? data.nickname.substring(0, 10) : "익명";
       
       html += `<div><strong>${rank}위</strong>. ${safeNickname} - ${data.score}점</div>`;
@@ -296,7 +295,6 @@ async function loadRankings() {
   }
 }
 
-// 최초 페이지 로드시 실행
 loadRankings();
 </script>
 
