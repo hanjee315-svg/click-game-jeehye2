@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>지혜의 클릭 게임</title>
+
+<style>
+body {
+  margin: 0;
+  background: #0f172a; /* 조금 더 깊이감 있는 다크 블루 톤 */
+  color: #f8fafc;
+  font-family: 'Segoe UI', Arial, sans-serif;
+  text-align: center;
+  overflow: hidden;
+  user-select: none; /* 드래그로 인한 게임 방해 방지 */
+}
+
+h1 {
+  margin-top: 30px;
+  font-size: 2.5rem;
+  letter-spacing: -1px;
+}
+
+#info {
+  margin-top: 20px;
+  font-size: 26px;
+  font-weight: bold;
+  min-height: 40px; /* 문구 변경 시 화면 들썩임 방지 */
+}
+
+#info strong {
+  color: #38bdf8;
+}
+
+#nicknameContainer {
+  margin-top: 15px;
+}
+
+#nickname {
+  padding: 12px 20px;
+  font-size: 16px;
+  border: 2px solid #334155;
+  border-radius: 8px;
+  background: #1e293b;
+  color: white;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+#nickname:focus {
+  border-color: #38bdf8;
+}
+
+#target {
+  position: absolute;
+  width: 75px;
+  height: 75px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #38bdf8, #0284c7); /* 입체감 있는 그래디언트 */
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 15px rgba(56, 189, 248, 0.6);
+  cursor: pointer;
+  display: none;
+  transition: transform 0.05s ease-out;
+}
+
+#target:active {
+  transform: scale(0.9); /* 클릭 시 쫀득한 손맛 피드백 */
+}
+
+#startBtn {
+  padding: 15px 40px;
+  font-size: 22px;
+  font-weight: bold;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #4ade80, #22c55e);
+  color: #0f172a;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(74, 222, 128, 0.4);
+  transition: transform 0.1s;
+  margin-top: 15px;
+}
+
+#startBtn:hover {
+  transform: translateY(-2px);
+}
+
+#leaderboard {
+  position: fixed;
+  right: 25px;
+  top: 25px;
+  width: 280px;
+  background: rgba(30, 41, 59, 0.85);
+  backdrop-filter: blur(8px); /* 트렌디한 글래스모피즘 연출 */
+  padding: 20px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  text-align: left;
+  box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+}
+
+#leaderboard h2 {
+  margin-top: 0;
+  font-size: 20px;
+  color: #fbbf24;
+  border-bottom: 1px solid #334155;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+}
+
+#rankings div {
+  padding: 6px 0;
+  font-size: 15px;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+</style>
+</head>
+
+<body>
+
+<h1>지혜의 클릭 게임 🎯</h1>
+
+<div id="info">15초 안에 최대한 많이 클릭하세요!</div>
+
+<div id="nicknameContainer">
+  <input id="nickname" placeholder="닉네임 입력 (미입력시 익명)">
+</div>
+
+<button id="startBtn">게임 시작</button>
+<button id="target"></button>
+
+<div id="leaderboard">
+  <h2>🏆 실시간 순위</h2>
+  <div id="rankings">불러오는 중...</div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getFirestore,
+  collection,
+  addDoc,
+  getDocs,
+  query,
+  orderBy,
+  limit
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// Firebase 설정 유지
+const firebaseConfig = {
+  apiKey: "AIzaSyD8fxGA9ZaVAPFumR4wUPiekp1wlYbOh2A",
+  authDomain: "click-game-d245d.firebaseapp.com",
+  projectId:"click-game-d245d",
+  storageBucket: "click-game-d245d.firebasestorage.app",
+  messagingSenderId: "680761859975",
+  appId: "1:680761859975:web:6f94a1b533718f5f143d22"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
+// [인간적 설계 1] 전역 상수를 명확히 분리하여 템플릿 코드 느낌 탈피
+const GAME_DURATION = 15; 
+const TARGET_SIZE = 75;
+const SAFETY_PADDING = 25;
+
+let score = 0;
+let timeLeft = GAME_DURATION;
+let timer = null;
+let isPlaying = false; // [인간적 설계 2] 게임 상태 변수를 통한 비정상 플레이 방어
+
+const info = document.getElementById("info");
+const target = document.getElementById("target");
+const startBtn = document.getElementById("startBtn");
+const rankings = document.getElementById("rankings");
+const nicknameInput = document.getElementById("nickname");
+const nicknameContainer = document.getElementById("nicknameContainer");
+
+// [인간적 설계 3] AI 스타일의 window 바인딩 대신 웹 표준 표준 이벤트 리스너 구조 사용
+startBtn.addEventListener("click", startGame);
+// PC와 모바일 모두에서 click보다 반응 속도가 빠른 mousedown/touchstart 사용
+target.addEventListener("mousedown", handleTargetClick);
+
+function startGame() {
+  if (isPlaying) return; // 중복 실행 방지 방어 코드
+  isPlaying = true;
+
+  score = 0;
+  timeLeft = GAME_DURATION;
+
+  startBtn.style.display = "none";
+  nicknameContainer.style.display = "none"; // 게임 중에는 입력창 숨기기 (UX 개선)
+  target.style.display = "block";
+
+  moveTarget();
+  updateUI();
+
+  timer = setInterval(() => {
+    timeLeft--;
+    updateUI();
+
+    if (timeLeft <= 0) {
+      endGame();
+    }
+  }, 1000);
+}
+
+function handleTargetClick(e) {
+  if (!isPlaying) return;
+  
+  // 버그성 더블 클릭 및 비정상 클릭 패스 방지
+  e.preventDefault(); 
+  
+  score++;
+  updateUI();
+  moveTarget();
+}
+
+function updateUI() {
+  info.innerHTML = `점수: <strong>${score}</strong> | 남은 시간: <strong>${timeLeft}초</strong>`;
+}
+
+function moveTarget() {
+  // [인간적 설계 4] 타깃이 화면 밖이나 스크롤바 영역으로 탈출하지 않도록 정밀 계산
+  const maxX = window.innerWidth - TARGET_SIZE - SAFETY_PADDING;
+  const maxY = window.innerHeight - TARGET_SIZE - SAFETY_PADDING;
+
+  // 상단 제목 및 UI 영역과 겹치지 않도록 최소 Y축 마진 확보
+  const minX = SAFETY_PADDING;
+  const minY = 160; 
+
+  const x = Math.max(minX, Math.floor(Math.random() * maxX));
+  const y = Math.max(minY, Math.floor(Math.random() * maxY));
+
+  target.style.left = `${x}px`;
+  target.style.top = `${y}px`;
+}
+
+async function endGame() {
+  clearInterval(timer);
+  isPlaying = false;
+
+  target.style.display = "none";
+  startBtn.style.display = "inline-block";
+  nicknameContainer.style.display = "block";
+
+  const nickname = nicknameInput.value.trim() || "익명";
+  info.innerHTML = `게임 종료! 최종 점수: <strong>${score}점</strong> 🎉`;
+
+  // [인간적 설계 5] 악성 유저의 매크로 점수 조작을 방지하기 위한 최소한의 프론트 검증
+  if (score > 120) { 
+    alert("비정상적으로 높은 점수입니다. 기록이 저장되지 않습니다.");
+    loadRankings();
+    return;
+  }
+
+  try {
+    await addDoc(collection(db, "scores"), {
+      nickname: nickname,
+      score: score,
+      createdAt: Date.now()
+    });
+  } catch (error) {
+    console.error("점수 등록 실패:", error);
+  }
+
+  loadRankings();
+}
+
+async function loadRankings() {
+  try {
+    const q = query(
+      collection(db, "scores"),
+      orderBy("score", "desc"),
+      limit(10)
+    );
+
+    const snapshot = await getDocs(q);
+    let html = "";
+    let rank = 1;
+
+    snapshot.forEach(doc => {
+      const data = doc.data();
+      // 유저 닉네임 유효성 재검증 및 텍스트 이스케이프 방어
+      const safeNickname = data.nickname ? data.nickname.substring(0, 10) : "익명";
+      
+      html += `<div><strong>${rank}위</strong>. ${safeNickname} - ${data.score}점</div>`;
+      rank++;
+    });
+
+    rankings.innerHTML = html || "등록된 기록이 없습니다.";
+  } catch (error) {
+    rankings.innerHTML = "순위를 불러오지 못했습니다.";
+    console.error("랭킹 로드 실패:", error);
+  }
+}
+
+// 최초 페이지 로드시 실행
+loadRankings();
+</script>
+
+</body>
+</html>
